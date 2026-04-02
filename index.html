@@ -1,0 +1,924 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>Edit Distance (Levenshtein) Visualizer — Ahmed Shehab</title>
+<style>
+/* ===== RESET & BASE ===== */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0d1117;--panel:#161b22;--panel2:#1e2530;--border:#30363d;
+  --text:#e6edf3;--text2:#8b949e;--accent:#58a6ff;--green:#3fb950;
+  --red:#f85149;--yellow:#d29922;--purple:#bc8cff;--orange:#ffa657;
+  --insert:#1f6feb;--delete:#b91c1c;--replace:#7c3aed;--match:#065f46;
+  --current:#d29922;--traceback:#f97316;
+  --shadow:0 4px 24px rgba(0,0,0,.5);
+}
+body{background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,sans-serif;font-size:14px;line-height:1.5;min-height:100vh}
+h2{font-size:1.1rem;font-weight:600;color:var(--accent);margin-bottom:10px}
+h3{font-size:.95rem;font-weight:600;color:var(--text2);margin-bottom:6px;text-transform:uppercase;letter-spacing:.06em}
+button{cursor:pointer;border:none;border-radius:6px;font-size:.82rem;font-weight:600;padding:6px 12px;transition:all .15s}
+input[type=text]{background:var(--bg);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:6px 10px;font-size:.85rem;width:100%;outline:none}
+input[type=text]:focus{border-color:var(--accent)}
+input[type=range]{width:100%;accent-color:var(--accent)}
+select{background:var(--bg);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:5px 8px;font-size:.83rem;outline:none}
+.tag{display:inline-block;padding:2px 8px;border-radius:20px;font-size:.72rem;font-weight:700;letter-spacing:.04em}
+
+/* ===== LAYOUT ===== */
+#app{display:flex;min-height:100vh}
+#sidebar{width:420px;min-width:420px;background:var(--panel);border-right:1px solid var(--border);padding:18px;display:flex;flex-direction:column;gap:14px;overflow-y:auto;max-height:100vh;position:sticky;top:0}
+#main{flex:1;padding:20px;overflow-y:auto;display:flex;flex-direction:column;gap:20px}
+@media(max-width:979px){
+  #app{flex-direction:column}
+  #sidebar{width:100%;min-width:0;position:static;max-height:none}
+}
+
+/* ===== CARDS ===== */
+.card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px}
+.card-title{font-size:.78rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--text2);margin-bottom:10px}
+
+/* ===== HEADER ===== */
+#hdr{background:linear-gradient(135deg,#1a2332,#0d1117);border-bottom:1px solid var(--border);padding:14px 20px;display:flex;align-items:center;gap:12px}
+#hdr h1{font-size:1.15rem;font-weight:700;color:var(--accent)}
+#hdr .sub{font-size:.78rem;color:var(--text2)}
+
+/* ===== STATUS BADGE ===== */
+#statusBadge{padding:4px 12px;border-radius:20px;font-size:.75rem;font-weight:700;letter-spacing:.06em;background:#21262d;color:var(--text2);border:1px solid var(--border)}
+#statusBadge.idle{background:#21262d;color:var(--text2)}
+#statusBadge.ready{background:#1f3a20;color:var(--green);border-color:var(--green)}
+#statusBadge.playing{background:#1a2f4a;color:var(--accent);border-color:var(--accent)}
+#statusBadge.paused{background:#3a2e0a;color:var(--yellow);border-color:var(--yellow)}
+#statusBadge.done{background:#1f3a20;color:var(--green);border-color:var(--green)}
+
+/* ===== CONTROLS ===== */
+.ctrl-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.btn-primary{background:var(--accent);color:#0d1117}
+.btn-primary:hover{background:#79beff}
+.btn-secondary{background:var(--panel2);color:var(--text);border:1px solid var(--border)}
+.btn-secondary:hover{background:#2d333b;border-color:var(--accent)}
+.btn-danger{background:#3d1f1f;color:var(--red);border:1px solid var(--red)}
+.btn-danger:hover{background:#5a2626}
+.btn-success{background:#1a3a20;color:var(--green);border:1px solid var(--green)}
+.btn-success:hover{background:#22522c}
+.btn-sm{padding:5px 10px;font-size:.76rem}
+.btn-preset{background:var(--panel2);color:var(--text2);border:1px solid var(--border);font-size:.75rem;padding:4px 9px;border-radius:6px}
+.btn-preset:hover{background:var(--accent);color:#0d1117;border-color:var(--accent)}
+.preset-grid{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+
+/* ===== STEP COUNTER ===== */
+#stepCounter{font-size:.82rem;color:var(--text2);white-space:nowrap}
+.step-info{display:flex;align-items:center;justify-content:space-between;gap:8px}
+
+/* ===== STATS ===== */
+.stats-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.stat-box{background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:8px 10px;text-align:center}
+.stat-val{font-size:1.4rem;font-weight:700;color:var(--accent);line-height:1}
+.stat-lbl{font-size:.68rem;color:var(--text2);margin-top:2px;text-transform:uppercase;letter-spacing:.05em}
+
+/* ===== PSEUDOCODE ===== */
+#pseudocode{font-family:'Cascadia Code','Fira Code','Courier New',monospace;font-size:.78rem;background:#0d1117;border-radius:8px;padding:10px;border:1px solid var(--border);max-height:220px;overflow-y:auto}
+.pline{display:flex;gap:8px;padding:2px 4px;border-radius:4px;cursor:pointer;position:relative;transition:background .1s}
+.pline:hover{background:#1e2530}
+.pline.active{background:#2d3a1a;color:var(--green)}
+.pno{color:var(--text2);min-width:18px;text-align:right;user-select:none}
+.ptext{flex:1}
+.tooltip{display:none;position:absolute;left:100%;top:0;background:#1e2530;border:1px solid var(--border);border-radius:6px;padding:6px 10px;font-size:.72rem;color:var(--text2);width:220px;z-index:50;pointer-events:none;margin-left:6px;line-height:1.4}
+.pline:hover .tooltip{display:block}
+
+/* ===== STEP EXPLANATION ===== */
+#stepExpl{background:#1a2332;border-left:3px solid var(--accent);border-radius:0 8px 8px 0;padding:10px 14px;font-size:.83rem;color:var(--text);min-height:44px;line-height:1.6}
+
+/* ===== DP TABLE ===== */
+#vizArea{overflow-x:auto;overflow-y:auto}
+#dpWrap{display:inline-block;min-width:100%}
+table#dpTable{border-collapse:collapse;margin:auto}
+table#dpTable th,table#dpTable td{
+  width:44px;height:44px;text-align:center;vertical-align:middle;
+  border:1px solid var(--border);font-size:.85rem;font-weight:600;
+  border-radius:4px;transition:background .25s,color .25s,transform .15s;
+  position:relative;
+}
+table#dpTable th{background:var(--panel2);color:var(--text2);font-size:.8rem}
+table#dpTable td{background:var(--panel);color:var(--text2);cursor:default}
+td.cell-empty{background:transparent;border:none}
+td.cell-fill{background:#1a2f4a;color:var(--accent)}
+td.cell-current{background:var(--current)!important;color:#0d1117!important;transform:scale(1.12);z-index:2;box-shadow:0 0 12px rgba(210,153,34,.6)}
+td.cell-compare{background:#0d1117!important;border:2px solid var(--current)!important;color:var(--current)!important;transform:scale(1.15);z-index:3;box-shadow:0 0 16px rgba(210,153,34,.8)}
+td.cell-insert{background:var(--insert)!important;color:#fff!important}
+td.cell-delete{background:var(--delete)!important;color:#fff!important}
+td.cell-replace{background:var(--replace)!important;color:#fff!important}
+td.cell-match{background:var(--match)!important;color:#fff!important}
+td.cell-trace{background:var(--traceback)!important;color:#fff!important;box-shadow:0 0 8px rgba(249,115,22,.5)}
+td.cell-done{background:#1f3a20!important;color:var(--green)!important}
+th.hdr-active{background:var(--current)!important;color:#0d1117!important}
+
+/* arrows in cells */
+.arrow{font-size:.7rem;position:absolute;bottom:2px;right:3px;color:var(--text2)}
+td.cell-insert .arrow{color:#fff}
+td.cell-delete .arrow{color:#fff}
+td.cell-replace .arrow{color:#fff}
+td.cell-match .arrow{color:#fff}
+
+/* ===== LEGEND ===== */
+.legend{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.leg{display:flex;align-items:center;gap:5px;font-size:.72rem;color:var(--text2)}
+.leg-dot{width:12px;height:12px;border-radius:3px;flex-shrink:0}
+
+/* ===== HISTORY TABLE ===== */
+#histTable{width:100%;border-collapse:collapse;font-size:.75rem}
+#histTable th{background:var(--panel2);color:var(--text2);padding:5px 8px;text-align:left;position:sticky;top:0;border-bottom:1px solid var(--border)}
+#histTable td{padding:4px 8px;border-bottom:1px solid #21262d;cursor:pointer}
+#histTable tr:hover td{background:var(--panel2)}
+#histTable tr.active-row td{background:#1a2f4a;color:var(--accent)}
+.hist-wrap{max-height:200px;overflow-y:auto;border:1px solid var(--border);border-radius:8px}
+
+/* ===== GROWTH CHART ===== */
+#growthCanvas{width:100%;height:220px;background:#0d1117;border-radius:8px;border:1px solid var(--border)}
+.chart-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px}
+.chart-controls label{font-size:.78rem;color:var(--text2)}
+
+/* ===== EDUCATIONAL ===== */
+.section-toggle{background:none;border:none;color:var(--accent);font-size:.82rem;font-weight:600;cursor:pointer;padding:0;text-align:left;width:100%;display:flex;justify-content:space-between;align-items:center}
+.section-body{margin-top:10px;font-size:.82rem;color:var(--text2);line-height:1.7}
+.concept-box{background:#1a2332;border:1px solid #2a4a6a;border-radius:8px;padding:10px 12px;margin:8px 0}
+.concept-box.warn{background:#2a1a0a;border-color:#5a3a10}
+.concept-box b{color:var(--text)}
+.worked{background:#0d1117;border:1px solid var(--border);border-radius:8px;padding:12px;margin-top:8px;font-family:'Cascadia Code','Courier New',monospace;font-size:.78rem;line-height:1.8;overflow-x:auto}
+.tab-nav{display:flex;gap:2px;border-bottom:1px solid var(--border);margin-bottom:12px}
+.tab-btn{background:none;border:none;padding:8px 14px;font-size:.8rem;color:var(--text2);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;transition:.15s}
+.tab-btn.active{color:var(--accent);border-bottom-color:var(--accent);background:none}
+.tab-pane{display:none}.tab-pane.active{display:block}
+.complexity-table{width:100%;border-collapse:collapse;font-size:.78rem;margin-top:8px}
+.complexity-table th,.complexity-table td{border:1px solid var(--border);padding:6px 10px;text-align:center}
+.complexity-table th{background:var(--panel2);color:var(--text2)}
+.clo-badge{display:inline-block;background:var(--accent);color:#0d1117;border-radius:4px;padding:1px 7px;font-size:.7rem;font-weight:700;margin-right:4px}
+</style>
+</head>
+<body>
+
+<div id="app">
+
+<!-- ======== SIDEBAR ======== -->
+<div id="sidebar">
+
+  <!-- Title -->
+  <div>
+    <div style="font-size:1rem;font-weight:700;color:var(--accent)">Edit Distance Visualizer</div>
+    <div style="font-size:.72rem;color:var(--text2)">Levenshtein Algorithm • BCS 309 • Ahmed Shehab</div>
+  </div>
+
+  <!-- Input -->
+  <div class="card">
+    <div class="card-title">Input Strings</div>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <div>
+        <label style="font-size:.75rem;color:var(--text2)">Source string (S)</label>
+        <input type="text" id="inpSrc" value="kitten" maxlength="14" placeholder="Source…"/>
+      </div>
+      <div>
+        <label style="font-size:.75rem;color:var(--text2)">Target string (T)</label>
+        <input type="text" id="inpTgt" value="sitting" maxlength="14" placeholder="Target…"/>
+      </div>
+    </div>
+    <div class="preset-grid" style="margin-top:8px">
+      <button class="btn-preset" onclick="loadPreset('kitten','sitting')">kitten→sitting</button>
+      <button class="btn-preset" onclick="loadPreset('sunday','saturday')">sunday→saturday</button>
+      <button class="btn-preset" onclick="loadPreset('intention','execution')">⚠ intention→execution (worst-case demo)</button>
+      <button class="btn-preset" onclick="loadPreset('aaaaaaaaaa','bbbbbbbbbb')" style="border-color:var(--red);color:var(--red)">🔴 aaa…→bbb… (true worst case)</button>
+      <button class="btn-preset" onclick="loadPreset('abc','')">abc→ε (delete all)</button>
+      <button class="btn-preset" onclick="loadPreset('','abc')">ε→abc (insert all)</button>
+      <button class="btn-preset" onclick="loadPreset('abcde','abcde')">identical (0 ops)</button>
+    </div>
+  </div>
+
+  <!-- Speed & playback -->
+  <div class="card">
+    <div class="card-title">Playback</div>
+    <div style="margin-bottom:10px">
+      <div style="display:flex;justify-content:space-between;margin-bottom:4px">
+        <label style="font-size:.75rem;color:var(--text2)">Speed</label>
+        <span id="speedLbl" style="font-size:.75rem;color:var(--accent)">1×</span>
+      </div>
+      <input type="range" id="speedSlider" min="1" max="8" value="4" step="1" oninput="updateSpeed()"/>
+      <div style="display:flex;justify-content:space-between;font-size:.65rem;color:var(--text2)"><span>0.25×</span><span>4×</span></div>
+    </div>
+    <div class="ctrl-row" style="margin-bottom:8px">
+      <button class="btn-primary" onclick="buildSteps()">▶ Build Steps</button>
+      <button class="btn-secondary" id="btnStep" onclick="stepOnce()" disabled>Step →</button>
+      <button class="btn-success" id="btnPlay" onclick="play()" disabled>▶ Play</button>
+      <button class="btn-secondary" id="btnPause" onclick="pause()" disabled>⏸ Pause</button>
+      <button class="btn-danger" onclick="reset()">↺ Reset</button>
+    </div>
+    <div class="step-info">
+      <span id="stepCounter" style="color:var(--text2);font-size:.8rem">Step — / —</span>
+      <span id="statusBadge" class="idle">IDLE</span>
+    </div>
+  </div>
+
+  <!-- Stats -->
+  <div class="card">
+    <div class="card-title">Live Statistics</div>
+    <div class="stats-grid">
+      <div class="stat-box"><div class="stat-val" id="stCells">0</div><div class="stat-lbl">Cells Filled</div></div>
+      <div class="stat-box"><div class="stat-val" id="stOps">0</div><div class="stat-lbl">Operations</div></div>
+      <div class="stat-box"><div class="stat-val" id="stDist">—</div><div class="stat-lbl">Edit Distance</div></div>
+      <div class="stat-box"><div class="stat-val" id="stTotal">—</div><div class="stat-lbl">Total mn</div></div>
+    </div>
+  </div>
+
+  <!-- Pseudocode -->
+  <div class="card">
+    <div class="card-title">Pseudocode <span style="font-size:.65rem;color:var(--text2)">(hover for explanation)</span></div>
+    <div id="pseudocode"></div>
+  </div>
+
+  <!-- Step explanation -->
+  <div class="card">
+    <div class="card-title">Step Explanation</div>
+    <div id="stepExpl">Click <b>Build Steps</b> then <b>Play</b> or <b>Step →</b> to start the animation.</div>
+  </div>
+
+</div><!-- /sidebar -->
+
+<!-- ======== MAIN ======== -->
+<div id="main">
+
+  <!-- Viz section -->
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px">
+      <h2 style="margin:0">DP Table Visualization</h2>
+      <div style="display:flex;gap:8px;align-items:center">
+        <label style="font-size:.75rem;color:var(--text2)">View:</label>
+        <select id="viewMode" onchange="renderTable()">
+          <option value="fill">Filling</option>
+          <option value="trace">Traceback</option>
+        </select>
+      </div>
+    </div>
+    <div id="vizArea"><div id="dpWrap"><div style="color:var(--text2);font-size:.85rem;padding:20px">Click <b>Build Steps</b> to begin.</div></div></div>
+    <div class="legend">
+      <div class="leg"><div class="leg-dot" style="background:var(--current)"></div>Current cell</div>
+      <div class="leg"><div class="leg-dot" style="background:var(--match)"></div>Match (cost 0)</div>
+      <div class="leg"><div class="leg-dot" style="background:var(--replace)"></div>Replace</div>
+      <div class="leg"><div class="leg-dot" style="background:var(--insert)"></div>Insert</div>
+      <div class="leg"><div class="leg-dot" style="background:var(--delete)"></div>Delete</div>
+      <div class="leg"><div class="leg-dot" style="background:var(--traceback)"></div>Traceback path</div>
+      <div class="leg"><div class="leg-dot" style="background:var(--cell-done,#1f3a20)"></div>Confirmed</div>
+    </div>
+  </div>
+
+  <!-- History -->
+  <div class="card">
+    <h2>Step History <span style="font-size:.72rem;color:var(--text2);font-weight:400">(click a row to jump)</span></h2>
+    <div class="hist-wrap"><table id="histTable"><thead><tr><th>#</th><th>i</th><th>j</th><th>d[i][j]</th><th>Op</th><th>Description</th></tr></thead><tbody id="histBody"></tbody></table></div>
+  </div>
+
+  <!-- Tabs: CLOs + Education -->
+  <div class="card">
+    <div class="tab-nav">
+      <button class="tab-btn active" onclick="openTab('tabOverview',this)">📖 Overview</button>
+      <button class="tab-btn" onclick="openTab('tabCLO1',this)"><span class="clo-badge">CLO1</span>Complexity</button>
+      <button class="tab-btn" onclick="openTab('tabCLO2',this)"><span class="clo-badge">CLO2</span>Search</button>
+      <button class="tab-btn" onclick="openTab('tabCLO3',this)"><span class="clo-badge">CLO3</span>DP Paradigm</button>
+      <button class="tab-btn" onclick="openTab('tabWorked',this)">🔢 Worked Example</button>
+    </div>
+
+    <!-- OVERVIEW -->
+    <div class="tab-pane active" id="tabOverview">
+      <div class="concept-box">
+        <b>What is Edit Distance?</b><br>
+        The Edit Distance (Levenshtein Distance) between two strings is the minimum number of single-character operations — <b style="color:var(--insert)">insert</b>, <b style="color:var(--delete)">delete</b>, or <b style="color:var(--replace)">replace</b> — needed to transform one string into another. Introduced by Vladimir Levenshtein in 1965, it is fundamental in spell-checking, DNA sequence alignment, and diff algorithms.
+      </div>
+      <div class="concept-box">
+        <b>Three Operations:</b>
+        <ul style="margin:6px 0 0 16px;line-height:2">
+          <li><b style="color:var(--insert)">Insert</b> — add a character (cost 1): d[i][j] = d[i][j−1] + 1</li>
+          <li><b style="color:var(--delete)">Delete</b> — remove a character (cost 1): d[i][j] = d[i−1][j] + 1</li>
+          <li><b style="color:var(--replace)">Replace/Match</b> — change or keep (cost 0 or 1): d[i][j] = d[i−1][j−1] + cost</li>
+        </ul>
+      </div>
+      <div class="concept-box warn">
+        <b>⚠ Common Mistake:</b> Students confuse which dimension is "source" and which is "target." In this tool, <b>rows = source characters</b>, <b>columns = target characters</b>. The first row and column are always initialized as 0, 1, 2, … (base cases: cost of inserting/deleting all characters from empty string).
+      </div>
+    </div>
+
+    <!-- CLO1 -->
+    <div class="tab-pane" id="tabCLO1">
+      <span class="clo-badge">CLO-1</span> <b>Asymptotic Analysis</b>
+      <table class="complexity-table" style="margin-top:10px">
+        <tr><th>Case</th><th>Time</th><th>Space</th><th>When / Why</th></tr>
+        <tr><td><b style="color:var(--green)">Best Case</b></td><td style="color:var(--accent)">O(m·n)</td><td style="color:var(--green)">O(m·n)</td><td>Identical strings — all cells are MATCH, but the full table is still filled</td></tr>
+        <tr><td><b style="color:var(--yellow)">Average Case</b></td><td style="color:var(--accent)">O(m·n)</td><td style="color:var(--green)">O(m·n)</td><td>Mix of match/replace/insert/delete — full table always filled</td></tr>
+        <tr><td><b style="color:var(--red)">Worst Case</b></td><td style="color:var(--accent)">O(m·n)</td><td style="color:var(--green)">O(m·n)</td><td>Maximum-length strings — largest table (e.g. 14×14 = 196 cells). Complexity is the same because there is no early exit.</td></tr>
+        <tr><td><b style="color:var(--text2)">Space Optimized</b></td><td style="color:var(--accent)">O(m·n)</td><td style="color:var(--green)">O(min(m,n))</td><td>Use only 2 rows at a time instead of the full table</td></tr>
+      </table>
+      <div class="concept-box warn" style="margin-top:8px">
+        <b>⚠ Key point:</b> Unlike algorithms such as Quicksort, Levenshtein DP has <b>no early exit</b> — it unconditionally fills every cell of the (m+1)×(n+1) table for <em>every</em> input. This means best, average, and worst case are all <b>identical: O(mn)</b>. The "worst case" here simply means the largest m and n, not any particular string content.
+      </div>
+      <div class="concept-box" style="margin-top:10px">
+        <b>Why O(m·n)?</b> We compute every cell d[i][j] for i∈[0..m] and j∈[0..n]. Each cell takes O(1) — just one min() of 3 values. Total: (m+1)(n+1) = O(mn) operations.
+      </div>
+      <div class="concept-box">
+        <b>Space Optimization:</b> We only need the previous row (row i-1) to compute row i. So instead of O(mn) space we can use O(min(m,n)) — keep only 2 rows in memory.
+      </div>
+      <div style="margin-top:12px">
+        <h3>Growth Curve — Operations vs Input Size</h3>
+        <p style="font-size:.78rem;color:var(--text2);margin-bottom:8px">Shows how the number of cell-fill operations grows for equal-length strings (m=n). Compare Levenshtein O(n²) vs Naive Recursive O(3ⁿ) vs Hamming Distance O(n).</p>
+        <canvas id="growthCanvas"></canvas>
+        <div class="chart-controls">
+          <label>Max n: <input type="range" id="chartN" min="4" max="20" value="12" oninput="drawGrowthChart()"/> <span id="chartNLbl">12</span></label>
+        </div>
+      </div>
+      <div class="concept-box warn" style="margin-top:10px">
+        <b>Worst Case Preset — <span style="color:var(--red)">aaa…→bbb…</span>:</b> The true worst case for Levenshtein DP is when (1) both strings are at maximum length and (2) no character ever matches, so every single comparison is a mismatch (cost=1) and every cell requires evaluating all three options with no "free" match. The preset "aaaaaaaaaa"→"bbbbbbbbbb" (10×10 = 100 cells) achieves exactly this: zero matches across the entire table, forcing 100 comparisons and 100 cell fills. This is the worst case because it maximises both table size and work per cell. Note that the time complexity remains O(mn) — "worst case" here means the maximum constant factor, not a change in growth rate.
+      </div>
+    </div>
+
+    <!-- CLO2 -->
+    <div class="tab-pane" id="tabCLO2">
+      <span class="clo-badge">CLO-2</span> <b>Searching inside the Algorithm</b>
+      <div class="concept-box" style="margin-top:10px">
+        <b>Character Matching as Search:</b> At each cell d[i][j], the algorithm performs a <em>character comparison search</em>: it checks if S[i] == T[j]. This is a lookup/search operation that determines whether the "replace" operation is free (cost 0) or costs 1. The animation highlights this comparison in <b style="color:var(--current)">yellow</b> before filling the cell.
+      </div>
+      <div class="concept-box">
+        <b>Traceback as Optimal Path Search:</b> After filling the table, we search backward from d[m][n] to d[0][0] — following the minimum-cost arrows. This is a greedy path search through the DP table. The traceback reveals the exact sequence of insert/delete/replace operations.
+      </div>
+      <div class="concept-box warn">
+        <b>What if we skip the search (comparison)?</b> If we always assume cost=1 (treat match as replace), the edit distance becomes inflated and we miss free "match" opportunities. For "abc"→"abc" this would return 3 instead of 0. The search step is critical for correctness.
+      </div>
+      <div class="concept-box">
+        <b>Connection to String Matching:</b> Edit distance generalizes exact string matching. If edit distance = 0, the strings are identical. Approximate string matching algorithms (e.g., fuzzy search) use edit distance with a threshold — if dist(S,T) ≤ k, T is considered a "near match" of S.
+      </div>
+    </div>
+
+    <!-- CLO3 -->
+    <div class="tab-pane" id="tabCLO3">
+      <span class="clo-badge">CLO-3</span> <b>Dynamic Programming Paradigm</b>
+      <div class="concept-box" style="margin-top:10px">
+        <b>Why DP (not Greedy or D&C)?</b>
+        <ul style="margin:6px 0 0 16px;line-height:1.9">
+          <li><b>Optimal Substructure:</b> d[i][j] depends only on d[i-1][j-1], d[i-1][j], d[i][j-1]. The global optimum is built from sub-problem optima.</li>
+          <li><b>Overlapping Subproblems:</b> A naïve recursive solution recomputes the same d[i][j] exponentially many times. DP stores each result once — O(mn) instead of O(3^(m+n)).</li>
+          <li><b>Table Filling:</b> The DP table fills in a predictable order: row by row, left to right. Each cell is computed exactly once.</li>
+        </ul>
+      </div>
+      <div class="concept-box">
+        <b>Overlapping Subproblems — Visual:</b> In a naïve recursive solution, d[i][j] is recomputed every time it is needed. The diagram below shows how d[1][1] is required by three different cells — DP computes it once and reuses it.
+        <div style="margin-top:10px;overflow-x:auto">
+          <table style="border-collapse:collapse;font-size:.75rem;font-family:monospace;margin:auto">
+            <tr>
+              <td style="width:60px;height:44px;text-align:center;border:1px solid var(--border);background:var(--panel2);color:var(--text2)">d[0][0]</td>
+              <td style="width:60px;height:44px;text-align:center;border:1px solid var(--border);background:var(--panel2);color:var(--text2)">d[0][1]</td>
+              <td style="width:60px;height:44px;text-align:center;border:1px solid var(--border);background:var(--panel2);color:var(--text2)">d[0][2]</td>
+            </tr>
+            <tr>
+              <td style="width:60px;height:44px;text-align:center;border:1px solid var(--border);background:var(--panel2);color:var(--text2)">d[1][0]</td>
+              <td style="width:60px;height:44px;text-align:center;border:2px solid var(--accent);background:#1a2f4a;color:var(--accent);font-weight:700">d[1][1]<br><span style="font-size:.65rem;color:var(--green)">stored once</span></td>
+              <td style="width:60px;height:44px;text-align:center;border:1px solid var(--purple);background:#1e1030;color:var(--purple)">d[1][2]<br><span style="font-size:.65rem">needs↖d[1][1]</span></td>
+            </tr>
+            <tr>
+              <td style="width:60px;height:44px;text-align:center;border:1px solid var(--border);background:var(--panel2);color:var(--text2)">d[2][0]</td>
+              <td style="width:60px;height:44px;text-align:center;border:1px solid var(--orange);background:#1f1500;color:var(--orange)">d[2][1]<br><span style="font-size:.65rem">needs↑d[1][1]</span></td>
+              <td style="width:60px;height:44px;text-align:center;border:1px solid var(--red);background:#1f0a0a;color:var(--red)">d[2][2]<br><span style="font-size:.65rem">needs↖d[1][1]</span></td>
+            </tr>
+          </table>
+          <p style="font-size:.72rem;color:var(--text2);text-align:center;margin-top:6px">d[1][1] is referenced by d[1][2], d[2][1], and d[2][2] — DP computes it once and stores it. Naïve recursion recomputes it 3 times here, exponentially more for larger inputs.</p>
+        </div>
+      </div>
+        <div class="worked" style="margin-top:6px">
+d[0][j] = j           (base: insert j chars into empty)
+d[i][0] = i           (base: delete i chars to empty)
+
+cost = (S[i] == T[j]) ? 0 : 1
+
+d[i][j] = min(
+  d[i][j-1]   + 1,    // Insert T[j]
+  d[i-1][j]   + 1,    // Delete S[i]
+  d[i-1][j-1] + cost  // Replace / Match
+)
+        </div>
+      </div>
+      <div class="concept-box warn">
+        <b>Why not Greedy?</b> A greedy approach picks the locally cheapest operation at each character without considering the full table. Example: <b>"abc"→"cab"</b>.
+        <br><br>
+        • <b>Greedy</b> (replace char-by-char left to right): 'a'→'c' (cost 1), 'b'→'a' (cost 1), 'c'→'b' (cost 1) = <b style="color:var(--red)">3 operations</b>.<br>
+        • <b>DP optimal</b>: insert 'c' at the front, delete 'c' at the end = <b style="color:var(--green)">2 operations</b>.<br><br>
+        Greedy gives the wrong (worse) answer here because it can't see that rearranging is cheaper than replacing. DP considers all subproblems and finds the true global minimum.
+      </div>
+      <div class="concept-box warn">
+        <b>Why not Divide &amp; Conquer alone?</b> D&C (like Hirschberg's algorithm) is used for space optimization but still relies on DP's recurrence. Pure D&C without memoization recomputes subproblems exponentially.
+      </div>
+    </div>
+
+    <!-- WORKED EXAMPLE -->
+    <div class="tab-pane" id="tabWorked">
+      <b>Worked Example: "cat" → "cut"</b>
+      <div class="worked">
+Source S = "cat"  (m=3)
+Target T = "cut"  (n=3)
+
+Step 1 — Initialize:
+       ""  c  u  t
+  ""  [ 0, 1, 2, 3 ]
+   c  [ 1, ?, ?, ? ]
+   a  [ 2, ?, ?, ? ]
+   t  [ 3, ?, ?, ? ]
+
+Step 2 — Fill d[1][1]: S[1]='c', T[1]='c'  →  MATCH (cost=0)
+  d[1][1] = min(d[1][0]+1, d[0][1]+1, d[0][0]+0)
+           = min(2, 2, 0) = 0
+
+Step 3 — Fill d[1][2]: S[1]='c', T[2]='u'  →  MISMATCH (cost=1)
+  d[1][2] = min(d[1][1]+1, d[0][2]+1, d[0][1]+1)
+           = min(1, 3, 2) = 1  (INSERT 'u')
+
+Step 4 — Fill d[1][3]: S[1]='c', T[3]='t'  →  MISMATCH
+  d[1][3] = min(d[1][2]+1, d[0][3]+1, d[0][2]+1)
+           = min(2, 4, 3) = 2
+
+Step 5 — Fill d[2][1]: S[2]='a', T[1]='c'  →  MISMATCH
+  d[2][1] = min(d[2][0]+1, d[1][1]+1, d[1][0]+1)
+           = min(3, 1, 2) = 1  (DELETE — come from above d[1][1])
+
+Step 6 — Fill d[2][2]: S[2]='a', T[2]='u'  →  MISMATCH (cost=1)
+  d[2][2] = min(d[2][1]+1, d[1][2]+1, d[1][1]+1)
+           = min(2, 2, 1) = 1  (REPLACE 'a'→'u')
+
+Step 7 — Fill d[2][3]: S[2]='a', T[3]='t'  →  MISMATCH
+  d[2][3] = min(d[2][2]+1, d[1][3]+1, d[1][2]+1)
+           = min(2, 3, 2) = 2
+
+Step 8 — Fill d[3][1]: S[3]='t', T[1]='c'  →  MISMATCH
+  d[3][1] = min(d[3][0]+1, d[2][1]+1, d[2][0]+1)
+           = min(4, 2, 3) = 2
+
+Step 9 — Fill d[3][2]: S[3]='t', T[2]='u'  →  MISMATCH
+  d[3][2] = min(d[3][1]+1, d[2][2]+1, d[2][1]+1)
+           = min(3, 2, 2) = 2
+
+Step 10 — Fill d[3][3]: S[3]='t', T[3]='t'  →  MATCH (cost=0)
+  d[3][3] = min(d[3][2]+1, d[2][3]+1, d[2][2]+0)
+           = min(3, 3, 1) = 1  ← EDIT DISTANCE = 1
+
+Final table:
+       ""  c  u  t
+  ""  [ 0, 1, 2, 3 ]
+   c  [ 1, 0, 1, 2 ]
+   a  [ 2, 1, 1, 2 ]
+   t  [ 3, 2, 2, 1 ]
+
+Traceback from d[3][3]=1:
+  d[3][3]: S[3]='t'==T[3]='t' → MATCH, move to d[2][2]
+  d[2][2]: S[2]='a'≠T[2]='u' → REPLACE 'a'→'u', move to d[1][1]
+  d[1][1]: S[1]='c'==T[1]='c' → MATCH, move to d[0][0]
+
+Operations: 1 REPLACE ('a'→'u')  →  "cat" → "cut"  ✓
+      </div>
+    </div>
+
+  </div><!-- /card tabs -->
+
+</div><!-- /main -->
+</div><!-- /app -->
+
+<script>
+// ===== PSEUDOCODE =====
+const PSEUDO=[
+  ["function editDistance(S, T):",           "Define function taking source S and target T"],
+  ["  m ← length(S);  n ← length(T)",       "Get lengths of both strings"],
+  ["  create table d[0..m][0..n]",           "Allocate the DP table (m+1 rows, n+1 cols)"],
+  ["  for i ← 0 to m:  d[i][0] ← i",        "Base case: delete i chars from S to reach empty string"],
+  ["  for j ← 0 to n:  d[0][j] ← j",        "Base case: insert j chars to reach T from empty string"],
+  ["  for i ← 1 to m:",                      "Outer loop: iterate over each character of S"],
+  ["    for j ← 1 to n:",                    "Inner loop: iterate over each character of T"],
+  ["      if S[i] == T[j]:",                 "Check if current characters match (cost = 0)"],
+  ["        cost ← 0",                       "Characters match — no replacement cost"],
+  ["      else:  cost ← 1",                  "Characters differ — replacement costs 1"],
+  ["      ins ← d[i][j-1] + 1",             "Option 1: Insert T[j] (come from left)"],
+  ["      del ← d[i-1][j] + 1",             "Option 2: Delete S[i] (come from above)"],
+  ["      rep ← d[i-1][j-1] + cost",        "Option 3: Replace/Match (come from diagonal)"],
+  ["      d[i][j] ← min(ins, del, rep)",    "Take the cheapest of the three operations"],
+  ["  return d[m][n]",                       "Final answer: minimum edits to transform S into T"],
+];
+
+function buildPseudo(){
+  const el=document.getElementById('pseudocode');
+  el.innerHTML=PSEUDO.map((p,i)=>`
+    <div class="pline" id="pl${i}">
+      <span class="pno">${i+1}</span>
+      <span class="ptext">${p[0]}</span>
+      <div class="tooltip">${p[1]}</div>
+    </div>`).join('');
+}
+
+function highlightPseudo(lines){
+  document.querySelectorAll('.pline').forEach(el=>el.classList.remove('active'));
+  (Array.isArray(lines)?lines:[lines]).forEach(l=>{
+    const el=document.getElementById('pl'+l);
+    if(el){el.classList.add('active');el.scrollIntoView({block:'nearest',behavior:'smooth'});}
+  });
+}
+
+// ===== STATE =====
+let src='',tgt='',m=0,n=0;
+let dp=[];         // dp[i][j] value
+let cellOp=[];     // 'match','replace','insert','delete','base'
+let steps=[];      // array of step objects
+let stepIdx=-1;
+let timer=null;
+let speed=500;     // ms per step
+let histRows=[];
+let lastRun=null;  // {m,n,ops} from last completed buildSteps
+
+const speeds=[2000,1200,700,500,350,220,130,80]; // indices 0..7 => 0.25x..4x
+const speedLabels=['0.25×','0.5×','0.75×','1×','1.5×','2×','3×','4×'];
+
+// ===== LOAD PRESET =====
+function loadPreset(s,t){
+  document.getElementById('inpSrc').value=s;
+  document.getElementById('inpTgt').value=t;
+  reset();
+}
+
+// ===== UPDATE SPEED =====
+function updateSpeed(){
+  const v=parseInt(document.getElementById('speedSlider').value);
+  speed=speeds[v-1];
+  document.getElementById('speedLbl').textContent=speedLabels[v-1];
+}
+updateSpeed();
+
+// ===== BUILD STEPS =====
+function buildSteps(){
+  src=document.getElementById('inpSrc').value.trim();
+  tgt=document.getElementById('inpTgt').value.trim();
+  m=src.length; n=tgt.length;
+
+  if(m===0&&n===0){alert('Please enter at least one string.');return;}
+  if(m>14||n>14){alert('Strings must be 14 characters or fewer for clear visualization.');return;}
+
+  // allocate
+  dp=Array.from({length:m+1},()=>new Array(n+1).fill(0));
+  cellOp=Array.from({length:m+1},()=>new Array(n+1).fill(''));
+  steps=[];
+  histRows=[];
+  stepIdx=-1;
+
+  // Generate steps
+  steps.push({type:'init',pseudo:[0,1,2],expl:'Initializing: allocating DP table of size ('+(m+1)+'×'+(n+1)+').'});
+
+  // Base cases
+  for(let i=0;i<=m;i++){dp[i][0]=i;cellOp[i][0]='base';}
+  for(let j=0;j<=n;j++){dp[0][j]=j;cellOp[0][j]='base';}
+  steps.push({type:'base',pseudo:[3,4],expl:'Base cases: d[i][0]=i (delete i chars), d[0][j]=j (insert j chars). These fill the first row and column.'});
+
+  // Fill
+  for(let i=1;i<=m;i++){
+    for(let j=1;j<=n;j++){
+      const match=src[i-1]===tgt[j-1];
+      const cost=match?0:1;
+      const ins=dp[i][j-1]+1;
+      const del=dp[i-1][j]+1;
+      const rep=dp[i-1][j-1]+cost;
+      const val=Math.min(ins,del,rep);
+      let op,opLabel;
+      if(val===rep&&match){op='match';opLabel='MATCH';}
+      else if(val===rep){op='replace';opLabel='REPLACE';}
+      else if(val===ins){op='insert';opLabel='INSERT';}
+      else{op='delete';opLabel='DELETE';}
+      dp[i][j]=val;
+      cellOp[i][j]=op;
+      const ch=match?`'${src[i-1]}'='${tgt[j-1]}'`:`'${src[i-1]}'≠'${tgt[j-1]}'`;
+      // Compare step — dedicated search/comparison highlight (CLO-2)
+      steps.push({
+        type:'compare',i,j,match,pseudo:[7,8,9],
+        expl:`<b style="color:var(--yellow)">🔍 Character Search:</b> Comparing S[${i}]='<b style="color:var(--accent)">${src[i-1]}</b>' vs T[${j}]='<b style="color:var(--accent)">${tgt[j-1]}</b>' → <b style="color:${match?'var(--green)':'var(--red)'}">${match?'✓ MATCH — cost = 0 (free, no edit needed)':'✗ MISMATCH — cost = 1 (edit required)'}</b>`
+      });
+      // Fill step — compute min and write cell
+      steps.push({
+        type:'fill',i,j,val,op,opLabel,pseudo:[5,6,10,11,12,13],
+        expl:`d[${i}][${j}]: ins=${ins}, del=${del}, rep=${rep+(match?' (match, free)':'')}. → min = <b>${val}</b> → <b style="color:var(--accent)">${opLabel}</b>`
+      });
+    }
+  }
+
+  // Traceback
+  let ti=m,tj=n;
+  const traceCells=[[ti,tj]];
+  while(ti>0||tj>0){
+    const op=cellOp[ti][tj];
+    if(op==='match'||op==='replace'){ti--;tj--;}
+    else if(op==='insert'){tj--;}
+    else if(op==='delete'){ti--;}
+    else{if(ti>0)ti--;else tj--;}
+    traceCells.push([ti,tj]);
+  }
+  steps.push({type:'trace',traceCells,pseudo:[14],
+    expl:`Traceback: following minimum-cost arrows from d[${m}][${n}]=${dp[m][n]} back to d[0][0]. This reveals the optimal edit sequence.`});
+  steps.push({type:'done',pseudo:[14],
+    expl:`Done! Edit Distance = ${dp[m][n]}. It takes ${dp[m][n]} operation(s) to transform "${src}" → "${tgt}".`});
+
+  // Store actual run data for growth chart
+  lastRun={m,n,ops:m*n};
+
+  // UI
+  document.getElementById('stTotal').textContent=(m+1)+'×'+(n+1);
+  setStatus('ready');
+  document.getElementById('btnStep').disabled=false;
+  document.getElementById('btnPlay').disabled=false;
+  document.getElementById('btnPause').disabled=false;
+  document.getElementById('stepCounter').textContent=`Step 0 / ${steps.length}`;
+  renderTable();
+  highlightPseudo([]);
+  document.getElementById('stepExpl').innerHTML='Steps built! Press <b>Play</b> or <b>Step →</b>.';
+}
+
+// ===== RENDER TABLE =====
+function renderTable(){
+  if(!src&&!tgt&&steps.length===0){return;}
+  const wrap=document.getElementById('dpWrap');
+  const curStep=steps[stepIdx];
+  const curI=(curStep&&(curStep.type==='fill'||curStep.type==='compare'))?curStep.i:-1;
+  const curJ=(curStep&&(curStep.type==='fill'||curStep.type==='compare'))?curStep.j:-1;
+
+  // i/j label above table
+  const compareMode=curStep&&curStep.type==='compare';
+  const ijLabel=curI>=0
+    ?compareMode
+      ?`<div style="font-size:.75rem;color:var(--yellow);margin-bottom:6px;font-family:monospace;font-weight:600">🔍 Searching: S[${curI}]='<span style="color:var(--accent)">${src[curI-1]||''}</span>'  vs  T[${curJ}]='<span style="color:var(--accent)">${tgt[curJ-1]||''}</span>'  →  ${curStep.match?'<span style="color:var(--green)">MATCH</span>':'<span style="color:var(--red)">MISMATCH</span>'}</div>`
+      :`<div style="font-size:.75rem;color:var(--text2);margin-bottom:6px;font-family:monospace">i = <b style="color:var(--current)">${curI}</b> &nbsp;&nbsp; j = <b style="color:var(--current)">${curJ}</b> &nbsp;&nbsp; S[${curI}]='<b style="color:var(--accent)">${src[curI-1]||''}</b>' &nbsp; T[${curJ}]='<b style="color:var(--accent)">${tgt[curJ-1]||''}</b>'</div>`
+    :'';
+
+  let html=ijLabel+'<table id="dpTable">';
+
+  // Header row
+  html+='<tr><th class="cell-empty"></th><th style="color:var(--text2);background:var(--panel)">ε</th>';
+  for(let j=0;j<n;j++) html+=`<th ${j===curJ-1?'class="hdr-active"':''}style="color:var(--orange)">${tgt[j]}</th>`;
+  html+='</tr>';
+
+  // Rows
+  for(let i=0;i<=m;i++){
+    html+='<tr>';
+    if(i===0) html+='<th style="color:var(--text2);background:var(--panel)">ε</th>';
+    else html+=`<th ${i===curI?'class="hdr-active"':''}style="color:var(--accent)">${src[i-1]}</th>`;
+    for(let j=0;j<=n;j++){
+      const cls=getCellClass(i,j);
+      const arrow=getCellArrow(i,j);
+      const filled=isCellFilled(i,j);
+      const val=filled?(dp[i][j]!==undefined?dp[i][j]:''):'';
+      html+=`<td class="${cls}" id="c${i}_${j}">${val}${arrow?`<span class="arrow">${arrow}</span>`:''}</td>`;
+    }
+    html+='</tr>';
+  }
+  html+='</table>';
+  wrap.innerHTML=html;
+}
+
+function isCellFilled(i,j){
+  if(stepIdx<0) return false;
+  if(i===0||j===0) return stepIdx>=1; // base filled at step 1
+  // find the fill step for this cell
+  for(let s=0;s<=stepIdx;s++){
+    const st=steps[s];
+    if(st&&st.type==='fill'&&st.i===i&&st.j===j) return true;
+  }
+  return false;
+}
+
+function getCellClass(i,j){
+  if(stepIdx<0) return '';
+  const curStep=steps[stepIdx];
+  // Traceback
+  if(curStep&&curStep.type==='trace'){
+    if(curStep.traceCells&&curStep.traceCells.some(c=>c[0]===i&&c[1]===j)) return 'cell-trace';
+  }
+  if(curStep&&curStep.type==='done'){
+    const prev=steps[stepIdx-1];
+    if(prev&&prev.traceCells&&prev.traceCells.some(c=>c[0]===i&&c[1]===j)) return 'cell-trace';
+  }
+  // Current (compare = outlined yellow, fill = solid yellow)
+  if(curStep&&curStep.type==='compare'&&curStep.i===i&&curStep.j===j) return 'cell-compare';
+  if(curStep&&curStep.type==='fill'&&curStep.i===i&&curStep.j===j) return 'cell-current';
+  // Filled before current step
+  if(isCellFilled(i,j)){
+    const op=cellOp[i][j];
+    if(op==='match') return 'cell-match';
+    if(op==='replace') return 'cell-replace';
+    if(op==='insert') return 'cell-insert';
+    if(op==='delete') return 'cell-delete';
+    return 'cell-fill';
+  }
+  return '';
+}
+
+function getCellArrow(i,j){
+  if(!isCellFilled(i,j)) return '';
+  if(i===0||j===0) return '';
+  const op=cellOp[i][j];
+  if(op==='match'||op==='replace') return '↖';
+  if(op==='insert') return '←';
+  if(op==='delete') return '↑';
+  return '';
+}
+
+// ===== STEP LOGIC =====
+function applyStep(idx){
+  if(idx<0||idx>=steps.length) return;
+  stepIdx=idx;
+  const st=steps[idx];
+  highlightPseudo(st.pseudo||[]);
+  document.getElementById('stepExpl').innerHTML=st.expl||'';
+  document.getElementById('stepCounter').textContent=`Step ${idx+1} / ${steps.length}`;
+
+  // Stats
+  let cells=0,ops=0;
+  for(let s=0;s<=idx;s++){
+    const ss=steps[s];
+    if(ss.type==='fill'){cells++;ops++;}
+    if(ss.type==='base') cells+=(m+n+1);
+  }
+  document.getElementById('stCells').textContent=Math.min(cells,(m+1)*(n+1));
+  document.getElementById('stOps').textContent=ops;
+  if(st.type==='done'||st.type==='trace'){
+    document.getElementById('stDist').textContent=dp[m][n];
+  }
+
+  // History
+  if(st.type==='fill'){
+    const row={idx,i:st.i,j:st.j,val:st.val,op:st.opLabel};
+    histRows.push(row);
+    if(histRows.length>30) histRows.shift();
+    renderHistory();
+  }
+
+  renderTable();
+
+  if(st.type==='done'){
+    setStatus('done');
+    pause();
+  }
+}
+
+function stepOnce(){
+  if(stepIdx<steps.length-1){
+    applyStep(stepIdx+1);
+    setStatus('paused');
+  }
+}
+
+function play(){
+  if(stepIdx>=steps.length-1) return;
+  setStatus('playing');
+  timer=setInterval(()=>{
+    if(stepIdx>=steps.length-1){pause();return;}
+    applyStep(stepIdx+1);
+  },speed);
+}
+
+function pause(){
+  clearInterval(timer);timer=null;
+  const st=steps[stepIdx];
+  if(st&&st.type==='done') setStatus('done');
+  else if(stepIdx>=0) setStatus('paused');
+}
+
+function reset(){
+  pause();
+  steps=[];histRows=[];stepIdx=-1;
+  src='';tgt='';m=0;n=0;dp=[];cellOp=[];
+  document.getElementById('dpWrap').innerHTML='<div style="color:var(--text2);font-size:.85rem;padding:20px">Click <b>Build Steps</b> to begin.</div>';
+  document.getElementById('stepCounter').textContent='Step — / —';
+  document.getElementById('stepExpl').innerHTML='Click <b>Build Steps</b> then <b>Play</b> or <b>Step →</b> to start.';
+  document.getElementById('stCells').textContent='0';
+  document.getElementById('stOps').textContent='0';
+  document.getElementById('stDist').textContent='—';
+  document.getElementById('stTotal').textContent='—';
+  document.getElementById('histBody').innerHTML='';
+  highlightPseudo([]);
+  setStatus('idle');
+  document.getElementById('btnStep').disabled=true;
+  document.getElementById('btnPlay').disabled=true;
+  document.getElementById('btnPause').disabled=true;
+}
+
+function setStatus(s){
+  const el=document.getElementById('statusBadge');
+  el.className='';
+  el.classList.add(s);
+  el.textContent=s.toUpperCase();
+}
+
+// ===== HISTORY TABLE =====
+function renderHistory(){
+  const tb=document.getElementById('histBody');
+  tb.innerHTML=histRows.map((r,idx)=>`
+    <tr class="${r.idx===stepIdx?'active-row':''}" onclick="jumpToStep(${r.idx})">
+      <td>${r.idx+1}</td><td>${r.i}</td><td>${r.j}</td>
+      <td style="color:var(--accent);font-weight:700">${r.val}</td>
+      <td><span class="tag" style="background:${opColor(r.op)};color:#fff">${r.op}</span></td>
+      <td style="color:var(--text2);font-size:.72rem">${steps[r.idx]?steps[r.idx].expl.substring(0,50)+'…':''}</td>
+    </tr>`).join('');
+  tb.scrollTop=tb.scrollHeight;
+}
+
+function opColor(op){
+  if(op==='MATCH') return 'var(--match)';
+  if(op==='REPLACE') return 'var(--replace)';
+  if(op==='INSERT') return 'var(--insert)';
+  if(op==='DELETE') return 'var(--delete)';
+  return 'var(--text2)';
+}
+
+function jumpToStep(idx){
+  pause();
+  applyStep(idx);
+  setStatus('paused');
+}
+
+// ===== TABS =====
+function openTab(id,btn){
+  document.querySelectorAll('.tab-pane').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  btn.classList.add('active');
+  if(id==='tabCLO1') drawGrowthChart();
+}
+
+// ===== GROWTH CHART =====
+function drawGrowthChart(){
+  const canvas=document.getElementById('growthCanvas');
+  if(!canvas) return;
+  const ctx=canvas.getContext('2d');
+  const W=canvas.offsetWidth||600;
+  canvas.width=W;canvas.height=220;
+  const maxN=parseInt(document.getElementById('chartN').value);
+  document.getElementById('chartNLbl').textContent=maxN;
+
+  const ns=[];for(let i=1;i<=maxN;i++) ns.push(i);
+  const lev=ns.map(n=>n*n);
+  const hamm=ns.map(n=>n);
+  const naive=ns.map(n=>Math.min(Math.pow(3,n),lev[ns.indexOf(n)]*5)); // cap for display
+
+  const pad={l:50,r:20,t:20,b:40};
+  const plotW=W-pad.l-pad.r;
+  const plotH=220-pad.t-pad.b;
+  const maxY=Math.max(...lev)*1.1;
+
+  function px(x){return pad.l+((x-1)/(maxN-1||1))*plotW;}
+  function py(y){return pad.t+plotH-(y/maxY)*plotH;}
+
+  // Background
+  ctx.fillStyle='#0d1117';ctx.fillRect(0,0,W,220);
+  // Grid
+  ctx.strokeStyle='#21262d';ctx.lineWidth=1;
+  for(let g=0;g<=4;g++){
+    const y=pad.t+(plotH/4)*g;
+    ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(W-pad.r,y);ctx.stroke();
+    ctx.fillStyle='#8b949e';ctx.font='10px sans-serif';ctx.textAlign='right';
+    ctx.fillText(Math.round(maxY*(1-g/4)),pad.l-4,y+4);
+  }
+  // X axis labels
+  ctx.fillStyle='#8b949e';ctx.textAlign='center';ctx.font='11px sans-serif';
+  ns.filter((_,i)=>i%Math.max(1,Math.floor(maxN/8))===0).forEach(n=>{
+    ctx.fillText(n,px(n),220-pad.b+14);
+  });
+  ctx.fillText('Input size n',W/2,215);
+
+  function drawLine(data,color,label,yi){
+    ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=2;
+    data.forEach((y,i)=>{i===0?ctx.moveTo(px(ns[i]),py(y)):ctx.lineTo(px(ns[i]),py(y));});
+    ctx.stroke();
+    ctx.fillStyle=color;ctx.font='bold 11px sans-serif';ctx.textAlign='left';
+    ctx.fillText(label,W-pad.r-80,pad.t+yi*18);
+  }
+  drawLine(lev,'#58a6ff','Levenshtein O(n²)',1);
+  drawLine(hamm,'#3fb950','Hamming O(n)',2);
+  drawLine(naive,'#f85149','Naive Recur. ~O(3ⁿ)',3);
+
+  // Actual run data point
+  if(lastRun&&lastRun.ops>0&&Math.max(lastRun.m,lastRun.n)<=maxN){
+    const rn=Math.max(lastRun.m,lastRun.n);
+    const ax=px(rn);
+    const ay=py(lastRun.ops);
+    ctx.beginPath();ctx.arc(ax,ay,6,0,Math.PI*2);
+    ctx.fillStyle='#fff';ctx.fill();
+    ctx.strokeStyle='#58a6ff';ctx.lineWidth=2;ctx.stroke();
+    ctx.fillStyle='#fff';ctx.font='bold 10px sans-serif';ctx.textAlign='left';
+    ctx.fillText(`Actual (${lastRun.m}×${lastRun.n}): ${lastRun.ops} ops`,ax+10,ay+4);
+  }
+
+  // Axes
+  ctx.strokeStyle='#30363d';ctx.lineWidth=1.5;
+  ctx.beginPath();ctx.moveTo(pad.l,pad.t);ctx.lineTo(pad.l,pad.t+plotH);ctx.lineTo(pad.l+plotW,pad.t+plotH);ctx.stroke();
+}
+
+// ===== INIT =====
+buildPseudo();
+window.addEventListener('resize',()=>{
+  const tab=document.querySelector('.tab-pane.active');
+  if(tab&&tab.id==='tabCLO1') drawGrowthChart();
+});
+</script>
+</body>
+</html>
